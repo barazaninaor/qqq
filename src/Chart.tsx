@@ -16,8 +16,8 @@ const WHITE = '#ffffff'
 const GRID = '#212121'
 const EDGE = '#393939'
 const VISIBLE = { month: 120, week: 104, day: 95 }
-/** Heights of price, stochastic, MACD and volume, measured from the user's TC2000 screenshot. */
-const PANES = [480, 53, 96, 162]
+/** Heights of price, stochastic, MACD and volume. Close to the user's TC2000, with a taller stochastic and a shorter volume. */
+const PANES = [480, 88, 96, 108]
 const NAME = { month: 'Monthly', week: 'Weekly', day: 'Daily' }
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
 
@@ -28,6 +28,7 @@ export function Chart({ series, index, levels }: { series: Series; index: number
   const lines = useMemo(() => cut(series.lines, index + 1), [series, index])
   const box = useRef<HTMLDivElement>(null)
   const [hover, setHover] = useState<number | null>(null)
+  const [picked, setPicked] = useState<number | null>(null)
   const [tops, setTops] = useState<number[]>([])
   const [narrow, setNarrow] = useState(false)
 
@@ -66,12 +67,12 @@ export function Chart({ series, index, levels }: { series: Series; index: number
       if (level) candles.createPriceLine({ price: level.price, color: WHITE, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: true, axisLabelColor: EDGE, axisLabelTextColor: WHITE, title: '' })
     }
 
-    const limit = (item: ReturnType<typeof line>, price: number, color: string) => item.createPriceLine({ price, color, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: false, title: '' })
+    const limit = (item: ReturnType<typeof line>, price: number, color: string, label = false) => item.createPriceLine({ price, color, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: label, axisLabelColor: '#000000', axisLabelTextColor: color, title: '' })
     const stochastic = line(lines.k, K, 1)
-    stochastic.applyOptions({ priceFormat: { type: 'custom', minMove: 0.01, formatter: (value: number) => (value < 0 || value > 100 ? '' : value.toFixed(0)) }, autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }) })
+    stochastic.applyOptions({ priceFormat: { type: 'custom', minMove: 0.01, formatter: (value: number) => (Math.abs(value - 50) === 30 ? value.toFixed(0) : '') }, autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }) })
     line(lines.d, D, 1)
-    limit(stochastic, 80, K)
-    limit(stochastic, 20, D)
+    limit(stochastic, 80, UP, true)
+    limit(stochastic, 20, DOWN, true)
     const macd = line(lines.macd, MACD, 2)
     line(lines.macdAverage, WHITE, 2, 1)
     limit(macd, 0, WHITE)
@@ -84,7 +85,7 @@ export function Chart({ series, index, levels }: { series: Series; index: number
     const share = (height: number) => {
       const total = Math.max(1, height - 28)
       const sizes = PANES.map((part) => (part / PANES.reduce((sum, item) => sum + item)) * total)
-      const missing = Math.max(0, 54 - sizes[1])
+      const missing = Math.max(0, 74 - sizes[1])
       sizes[1] += missing
       sizes[0] -= missing
       chart.panes().forEach((pane, i) => {
@@ -94,7 +95,16 @@ export function Chart({ series, index, levels }: { series: Series; index: number
     }
     share(element.clientHeight)
     chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - Math.round(VISIBLE[frame] * Math.min(1, element.clientWidth / 480))), to: bars.length + 2 })
-    chart.subscribeCrosshairMove((event) => setHover(event.logical != null && event.logical >= 0 && event.logical < bars.length ? event.logical : null))
+    const candleAt = (logical?: number) => (logical != null && logical >= 0 && logical < bars.length ? logical : null)
+    let numbers = true
+    chart.subscribeCrosshairMove((event) => {
+      setHover(candleAt(event.logical))
+      // No numbers on the scale while the mouse is over the stochastic or the MACD.
+      const next = event.paneIndex !== 1 && event.paneIndex !== 2
+      if (next !== numbers) chart.applyOptions({ crosshair: { horzLine: { labelVisible: (numbers = next) } } })
+    })
+    // A click shows the stochastic and MACD numbers of that candle, and a second click hides them.
+    chart.subscribeClick((event) => setPicked((old) => { const now = candleAt(event.logical); return now === old ? null : now }))
     let alive = true
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect
@@ -112,16 +122,18 @@ export function Chart({ series, index, levels }: { series: Series; index: number
     return () => { alive = false; observer.disconnect(); chart.remove() }
   }, [bars, lines, frame, levels])
 
-  const at = hover != null && hover < bars.length ? hover : bars.length - 1
+  const inside = (index: number | null) => (index != null && index < bars.length ? index : null)
+  const click = inside(picked)
+  const at = inside(hover) ?? click ?? bars.length - 1
   const bar = bars[at]
-  const show = (values: Line, digits = 2) => (Number.isNaN(values[at]) ? 'N/A' : values[at].toFixed(digits))
+  const show = (values: Line, index: number | null = at) => (index == null ? '' : Number.isNaN(values[index]) ? 'N/A' : values[index].toFixed(2))
   const pair = (first: string, a: string, color: string, second: string, b: string, other: string) => <><span style={{ color }}>{first} {a}</span> <span style={{ color: other }}>{second} {b}</span></>
   const average = narrow ? 'MA' : 'Moving Average'
   // Label text uses the full strength of the line color, because dark red and green are hard to read.
   const labels: ReactNode[] = [
-    <>{hover != null && `${bar.time} · ${bar.close.toFixed(2)} · `}{pair(`${average} 50`, show(lines.ma50), MA50, `${average} 200`, show(lines.ma200), DOWN)}</>,
-    pair(narrow ? 'Stochastics %K' : 'Stochastics 12 %K 3', show(lines.k), MA50, narrow ? '%D' : '%D 5', show(lines.d), DOWN),
-    pair(narrow ? 'MACD' : 'MACD Histogram 12 26 9', show(lines.macd), MACD, narrow ? 'EMA 9' : 'Exp Moving Average 9', show(lines.macdAverage), WHITE),
+    <>{at !== bars.length - 1 && `${bar.time} · ${bar.close.toFixed(2)} · `}{pair(`${average} 50`, show(lines.ma50), MA50, `${average} 200`, show(lines.ma200), DOWN)}</>,
+    pair(narrow ? 'Stochastics %K' : 'Stochastics 12 %K 3', show(lines.k, click), MA50, narrow ? '%D' : '%D 5', show(lines.d, click), DOWN),
+    pair(narrow ? 'MACD' : 'MACD Histogram 12 26 9', show(lines.macd, click), MACD, narrow ? 'EMA 9' : 'Exp Moving Average 9', show(lines.macdAverage, click), WHITE),
     pair('Volume', compact.format(bar.volume), DOWN, `${average} 50`, Number.isNaN(lines.volumeAverage[at]) ? 'N/A' : compact.format(lines.volumeAverage[at]), WHITE),
   ]
   return (
