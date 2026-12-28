@@ -1,0 +1,48 @@
+# Downloads the new candles after every US session, saves them in the repository and publishes the site.
+name: Site
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Two tries: the first can come before the close in winter, or be late. The script keeps completed sessions only.
+    - cron: '23 21 * * 1-5'
+    - cron: '47 23 * * 1-5'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: site
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 24, cache: npm}
+      - run: npm ci
+      - name: Download the new candles
+        if: github.event_name != 'push'
+        run: npm run update
+      - run: npm test
+      - name: Save the candles
+        if: github.event_name != 'push'
+        run: |
+          git add public/data
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Update the candles"
+            git push
+          fi
+      - run: npm run build
+        env: {VITE_BASE_PATH: /qqq/}
+      - uses: actions/configure-pages@v5
+        with: {enablement: true}
+      - uses: actions/upload-pages-artifact@v3
+        with: {path: dist}
+      - id: deploy
+        uses: actions/deploy-pages@v4
