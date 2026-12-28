@@ -24,14 +24,21 @@ async function load(): Promise<Data> {
 
 const Badge = ({ verdict }: { verdict: Verdict }) => <span className={`badge ${tone(sideOf(verdict))}`}>{verdict}</span>
 
-function Text({ part, name }: { part: Part; name?: string }) {
+/** The text of a day, a week or a month, with its own chart right below it. */
+function Text({ part, book, named }: { part: Part; book: Book; named: boolean }) {
   return (
-    <div className="text">
-      {name && <h3>{name} <Badge verdict={part.verdict} /></h3>}
+    <section className="text">
+      {named && <h3>{{ day: 'Day', week: 'Week', month: 'Month' }[part.frame]} <Badge verdict={part.verdict} /></h3>}
       <p>{part.text}</p>
       {part.signals.length > 0 && <p className="signals">{part.signals.map((signal) => <span key={signal.title + signal.text} className={signal.up ? 'up' : 'down'} title={signal.text}><b>{signal.up ? '▲' : '▼'} Signal:</b> {signal.title}</span>)}</p>}
-    </div>
+      <Chart series={book[part.frame]} index={part.index} levels={part.levels} />
+    </section>
   )
+}
+
+function Texts({ book, entry }: { book: Book; entry: Entry }) {
+  const parts = [entry.day, entry.week, entry.month].filter((part) => part !== null)
+  return parts.map((part) => <Text key={part.frame} part={part} book={book} named={parts.length > 1} />)
 }
 
 const Head = ({ entry, title = false }: { entry: Entry; title?: boolean }) => (
@@ -44,17 +51,10 @@ const Head = ({ entry, title = false }: { entry: Entry; title?: boolean }) => (
 )
 
 function Day({ book, entry, open, toggle }: { book: Book; entry: Entry; open: boolean; toggle: () => void }) {
-  const parts = [[entry.day, book.day, 'Day'], [entry.week, book.week, 'Week'], [entry.month, book.month, 'Month']] as const
-  const shown = parts.filter(([part]) => part)
   return (
     <article className={`card day ${open ? 'open' : ''}`} id={entry.date}>
       <h2><button className="day-head" aria-expanded={open} onClick={toggle}><Head entry={entry} title /></button></h2>
-      {open && (
-        <div className="day-body">
-          {shown.map(([part, , name]) => <Text key={name} part={part!} name={shown.length > 1 ? name : undefined} />)}
-          <div className={`charts count-${shown.length}`}>{shown.map(([part, series, name]) => <Chart key={name} series={series} index={part!.index} levels={part!.levels} />)}</div>
-        </div>
-      )}
+      {open && <div className="day-body"><Texts book={book} entry={entry} /></div>}
     </article>
   )
 }
@@ -83,7 +83,7 @@ function Journal({ data }: { data: Data }) {
 
   return (
     <>
-      <div className="charts count-3">
+      <div className="charts">
         <Chart series={book.day} index={last} levels={levels} />
         <Chart series={book.week} index={book.week.bars.length - 1} levels={levels} />
         <Chart series={book.month} index={book.month.bars.length - 1} levels={levels} />
@@ -92,9 +92,7 @@ function Journal({ data }: { data: Data }) {
         <div>
           <article className="card today" id={today.date}>
             <h1><Head entry={today} /></h1>
-            <Text part={today.day} name={today.week || today.month ? 'Day' : undefined} />
-            {today.week && <Text part={today.week} name="Week" />}
-            {today.month && <Text part={today.month} name="Month" />}
+            <Texts book={book} entry={today} />
             {late && <p className="muted">There is no newer session here. The daily update may have stopped.</p>}
           </article>
           {days.map((entry) => <Day key={entry.date} book={book} entry={entry} open={entry.date === chosen} toggle={() => open(entry.date === chosen ? null : entry.date)} />)}

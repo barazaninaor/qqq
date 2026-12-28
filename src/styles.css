@@ -1,4 +1,4 @@
-/* The page follows Nalpha: black, gray panels, blue accents, green and red. No other colors. */
+/* The page follows Nalpha: black, gray panels, blue accents, green and red. The colors of the charts are in Chart.tsx. */
 :root {
   --bg: #000; --bar: #0c0d0e; --panel: #0d1117; --raised: #161b22; --line: #30363d; --text: #f7f8f8; --muted: #b1bac4;
   --accent: #58a6ff; --up: #3fb950; --down: #ff6a62;
@@ -10,7 +10,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple
 button, select { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .shell { min-height: 100vh; display: flex; flex-direction: column; }
-main { flex: 1; width: 100%; max-width: 1800px; margin: 0 auto; padding: 20px 24px 56px; }
+main { flex: 1; width: 100%; padding: 20px 24px 56px; }
 .up { color: var(--up); } .down { color: var(--down); } .muted { color: var(--muted); } .center { text-align: center; }
 
 .navbar { display: flex; align-items: center; min-height: 72px; padding: 0 32px; background: var(--bar); border-bottom: 1px solid #1f2124; box-shadow: 0 4px 20px rgb(0 0 0 / 60%); }
@@ -18,13 +18,15 @@ main { flex: 1; width: 100%; max-width: 1800px; margin: 0 auto; padding: 20px 24
 .brand img { width: 44px; height: 44px; border-radius: 50%; box-shadow: 0 0 15px rgb(0 210 255 / 50%); }
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding: 20px 32px; background: var(--bar); border-top: 1px solid rgb(0 210 255 / 15%); color: var(--muted); font-size: 13px; } footer b { color: #fff; margin-right: 6px; }
 
-.charts { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
-.charts.count-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .charts.count-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* The daily chart has the whole width, and the weekly and monthly charts share the row below it. */
+.charts { display: grid; gap: 20px 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.charts > :first-child { grid-column: 1 / -1; } .charts > :first-child .canvas { height: 680px; }
 .chart { min-width: 0; margin: 0; } .chart figcaption { margin-bottom: 6px; font-weight: 600; }
-.chart-frame { position: relative; } .canvas { height: 480px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.pane-label { position: absolute; left: 9px; right: 62px; z-index: 3; pointer-events: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; color: #8b949e; font-variant-numeric: tabular-nums; }
+.chart-frame { position: relative; } .canvas { height: 540px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.pane-label { position: absolute; left: 9px; right: 62px; z-index: 3; pointer-events: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: #fff; font-variant-numeric: tabular-nums; }
 
-.journal { display: grid; grid-template-columns: minmax(0, 1fr) 284px; gap: 20px; align-items: start; max-width: 1240px; margin: 24px auto 0; }
+/* The cards take 60% of the page, with the calendar next to them. */
+.journal { display: grid; grid-template-columns: 60vw 284px; justify-content: center; gap: 20px; align-items: start; margin-top: 24px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .today { margin-bottom: 16px; padding: 22px 26px; border: 2px solid var(--accent); box-shadow: 0 0 24px rgb(88 166 255 / 28%); font-size: 18px; }
 .today h1, .day-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
@@ -32,13 +34,13 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12
 .date { margin-right: auto; } .date small { margin-left: 14px; color: #8b949e; font-size: 14px; font-weight: 400; } .change { font-variant-numeric: tabular-nums; }
 .badge { min-width: 104px; padding: 2px 10px; border: 1px solid currentColor; border-radius: 999px; font-size: 12px; font-weight: 500; text-align: center; white-space: nowrap; }
 .mark { padding: 1px 8px; border-radius: 4px; background: rgb(88 166 255 / 18%); color: var(--accent); font-size: 12px; font-weight: 500; }
-.text p { margin: 0; color: #c9d1d9; } .text + .text { margin-top: 16px; } .today .text p { color: var(--text); }
+.text p { max-width: 100ch; margin: 0; color: #c9d1d9; } .text + .text { margin-top: 28px; } .text .chart { margin-top: 14px; } .today .text p { color: var(--text); }
 .text h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; font-size: 16px; font-weight: 600; color: var(--accent); }
 .text .signals { display: flex; flex-wrap: wrap; gap: 2px 20px; margin-top: 8px; font-size: 15px; } .today .signals .up, .signals .up { color: var(--up); } .signals .down { color: var(--down); }
 .day { margin-bottom: 8px; scroll-margin-top: 16px; } .day.open { border-color: #6e7681; }
 .day h2 { margin: 0; font-size: 15px; font-weight: 500; }
 .day-head { width: 100%; padding: 10px 18px; border: 0; border-radius: 8px; background: none; text-align: left; cursor: pointer; } .day-head:hover { background: #1c2128; }
-.day-body { padding: 6px 18px 18px; } .day-body .charts { margin-top: 16px; } .day-body .canvas { height: 440px; }
+.day-body { padding: 6px 18px 18px; }
 
 .calendar { padding: 12px; font-size: 13px; }
 .calendar-head { display: flex; gap: 4px; margin-bottom: 8px; }
@@ -53,10 +55,10 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12
 .spinner-ring { width: 56px; height: 56px; border: 4px solid rgb(0 210 255 / 15%); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-@media (max-width: 1300px) { .charts.count-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .charts.count-3 > :last-child { grid-column: 1 / -1; } }
+@media (max-width: 1100px) { .charts { grid-template-columns: minmax(0, 1fr); } .journal { grid-template-columns: minmax(0, 1fr) 284px; } }
 @media (max-width: 800px) {
   main { padding: 14px 12px 40px; } .navbar { min-height: 60px; padding: 0 16px; } .brand { font-size: 22px; } .brand img { width: 36px; height: 36px; } footer { padding: 16px; }
-  .charts.count-2, .charts.count-3, .journal { grid-template-columns: minmax(0, 1fr); } .canvas { height: 420px; }
+  .journal { grid-template-columns: minmax(0, 1fr); } .canvas, .charts > :first-child .canvas { height: 440px; } .pane-label { font-size: 10px; }
   .today { padding: 16px; font-size: 16px; } .today h1 { font-size: 18px; } .day-head { padding: 12px; } .day-body { padding: 4px 12px 14px; } .date { flex: 1 1 100%; } .date small { display: block; margin-left: 0; }
   .calendar-days button { height: 40px; } .calendar-head select { font-size: 16px; } .calendar-head button { width: 40px; }
 }
