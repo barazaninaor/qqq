@@ -4,7 +4,7 @@ A journal that writes a short technical summary of QQQ after every US session, b
 It has no server and needs no keys.
 
 - **Top of the page**: the daily, weekly and monthly charts.
-- **One card for each day**: the last session is open, and earlier days open with a click. The calendar goes to any date.
+- **One card for each day**: the last session stands out, and every day opens in a window with its charts. The calendar goes to any date.
 - **Only what is relevant**: a day shows the daily chart. The weekly chart is added on the last session of a week, and the monthly chart on the last session of a month.
 - **Signals**: crosses of averages, stochastic and MACD, unusual volume, and a break or a touch of a trend line, support or resistance.
 

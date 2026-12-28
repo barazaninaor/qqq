@@ -15,7 +15,9 @@ const MACD = '#00f0f0'
 const WHITE = '#ffffff'
 const GRID = '#212121'
 const EDGE = '#393939'
-const VISIBLE = { month: 120, week: 104, day: 110 }
+const VISIBLE = { month: 120, week: 104, day: 95 }
+/** Heights of price, stochastic, MACD and volume, measured from the user's TC2000 screenshot. */
+const PANES = [480, 53, 96, 162]
 const NAME = { month: 'Monthly', week: 'Weekly', day: 'Daily' }
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
 
@@ -66,7 +68,7 @@ export function Chart({ series, index, levels }: { series: Series; index: number
 
     const limit = (item: ReturnType<typeof line>, price: number, color: string) => item.createPriceLine({ price, color, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: false, title: '' })
     const stochastic = line(lines.k, K, 1)
-    stochastic.applyOptions({ autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }) })
+    stochastic.applyOptions({ priceFormat: { type: 'custom', minMove: 0.01, formatter: (value: number) => (value < 0 || value > 100 ? '' : value.toFixed(0)) }, autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }) })
     line(lines.d, D, 1)
     limit(stochastic, 80, K)
     limit(stochastic, 20, D)
@@ -78,10 +80,19 @@ export function Chart({ series, index, levels }: { series: Series; index: number
     })))
     line(lines.volumeAverage, WHITE, 3, 1)
 
-    chart.panes().forEach((pane, i) => {
-      pane.setStretchFactor(i ? 1 : 3)
-      pane.priceScale('right').applyOptions({ textColor: [UP, UP, MACD, DOWN][i], scaleMargins: { top: i ? 0.36 : 0.12, bottom: i === 3 ? 0 : 0.06 } })
-    })
+    // The label of a pane has its own row above the lines, as in TC2000.
+    const share = (height: number) => {
+      const total = Math.max(1, height - 28)
+      const sizes = PANES.map((part) => (part / PANES.reduce((sum, item) => sum + item)) * total)
+      const missing = Math.max(0, 54 - sizes[1])
+      sizes[1] += missing
+      sizes[0] -= missing
+      chart.panes().forEach((pane, i) => {
+        pane.setStretchFactor(sizes[i])
+        pane.priceScale('right').applyOptions({ textColor: [UP, UP, MACD, DOWN][i], scaleMargins: { top: Math.min(0.55, 28 / sizes[i]), bottom: i === 3 ? 0 : 0.06 } })
+      })
+    }
+    share(element.clientHeight)
     chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - Math.round(VISIBLE[frame] * Math.min(1, element.clientWidth / 480))), to: bars.length + 2 })
     chart.subscribeCrosshairMove((event) => setHover(event.logical != null && event.logical >= 0 && event.logical < bars.length ? event.logical : null))
     let alive = true
@@ -89,6 +100,7 @@ export function Chart({ series, index, levels }: { series: Series; index: number
       const { width, height } = entry.contentRect
       if (!width || !height) return
       chart.applyOptions({ width, height })
+      share(height)
       setNarrow(width < 600)
       requestAnimationFrame(() => {
         if (!alive) return

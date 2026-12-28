@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { openBook, sideOf, writeEntry, type Book, type Data, type Entry, type Part, type Verdict } from './engine/journal.ts'
 import { parseCsv } from './engine/bars.ts'
 import { Calendar } from './Calendar.tsx'
@@ -24,21 +24,17 @@ async function load(): Promise<Data> {
 
 const Badge = ({ verdict }: { verdict: Verdict }) => <span className={`badge ${tone(sideOf(verdict))}`}>{verdict}</span>
 
-/** The text of a day, a week or a month, with its own chart right below it. */
-function Text({ part, book, named }: { part: Part; book: Book; named: boolean }) {
-  return (
-    <section className="text">
-      {named && <h3>{{ day: 'Day', week: 'Week', month: 'Month' }[part.frame]} <Badge verdict={part.verdict} /></h3>}
+/** The text of a day, and of the week and the month that end on it. Each text can have its own chart right below it. */
+function Texts({ book, entry, charts = false }: { book: Book; entry: Entry; charts?: boolean }) {
+  const parts = [entry.day, entry.week, entry.month].filter((part) => part !== null)
+  return parts.map((part: Part) => (
+    <section className="text" key={part.frame}>
+      {parts.length > 1 && <h3>{{ day: 'Day', week: 'Week', month: 'Month' }[part.frame]} <Badge verdict={part.verdict} /></h3>}
       <p>{part.text}</p>
       {part.signals.length > 0 && <p className="signals">{part.signals.map((signal) => <span key={signal.title + signal.text} className={signal.up ? 'up' : 'down'} title={signal.text}><b>{signal.up ? '▲' : '▼'} Signal:</b> {signal.title}</span>)}</p>}
-      <Chart series={book[part.frame]} index={part.index} levels={part.levels} />
+      {charts && <Chart series={book[part.frame]} index={part.index} levels={part.levels} />}
     </section>
-  )
-}
-
-function Texts({ book, entry }: { book: Book; entry: Entry }) {
-  const parts = [entry.day, entry.week, entry.month].filter((part) => part !== null)
-  return parts.map((part) => <Text key={part.frame} part={part} book={book} named={parts.length > 1} />)
+  ))
 }
 
 const Head = ({ entry, title = false }: { entry: Entry; title?: boolean }) => (
@@ -50,34 +46,43 @@ const Head = ({ entry, title = false }: { entry: Entry; title?: boolean }) => (
   </>
 )
 
-function Day({ book, entry, open, toggle }: { book: Book; entry: Entry; open: boolean; toggle: () => void }) {
+/** One day in a window over the page, so only one day is open at a time. */
+function DayWindow({ book, entry, close }: { book: Book; entry: Entry; close: () => void }) {
+  const box = useRef<HTMLDialogElement>(null)
+  // The window must be open before the charts measure their size.
+  useLayoutEffect(() => { if (!box.current!.open) box.current!.showModal() }, [])
   return (
-    <article className={`card day ${open ? 'open' : ''}`} id={entry.date}>
-      <h2><button className="day-head" aria-expanded={open} onClick={toggle}><Head entry={entry} title /></button></h2>
-      {open && <div className="day-body"><Texts book={book} entry={entry} /></div>}
-    </article>
+    <dialog ref={box} aria-label={dayName(entry.date)} onCancel={(event) => { event.preventDefault(); close() }} onClick={(event) => { if (event.target === box.current) close() }}>
+      <div className="window">
+        <header><h2><Head entry={entry} /></h2><button className="close" onClick={close}>Close</button></header>
+        <div className="window-body"><Texts book={book} entry={entry} charts /></div>
+      </div>
+    </dialog>
   )
 }
+
+const dateInAddress = () => window.location.hash.slice(1)
 
 function Journal({ data }: { data: Data }) {
   const book = useMemo(() => openBook(data), [data])
   const last = data.daily.length - 1
   const dates = useMemo(() => data.daily.slice(FIRST).map((bar) => bar.time), [data])
-  const today = useMemo(() => writeEntry(book, last), [book, last])
-  const [chosen, setChosen] = useState<string | null>(() => (dates.includes(window.location.hash.slice(1)) ? window.location.hash.slice(1) : null))
-  const [jump, setJump] = useState(chosen)
+  const [today, ...days] = useMemo(() => Array.from({ length: DAYS_SHOWN + 1 }, (_, i) => writeEntry(book, last - i)), [book, last])
+  const [chosen, setChosen] = useState(dateInAddress)
+  const opened = useMemo(() => (dates.includes(chosen) ? writeEntry(book, data.daily.findIndex((bar) => bar.time === chosen)) : null), [book, data, dates, chosen])
 
-  const days = useMemo(() => {
-    const recent = Array.from({ length: DAYS_SHOWN }, (_, i) => last - 1 - i)
-    const extra = chosen ? data.daily.findIndex((bar) => bar.time === chosen) : last
-    return (extra === last || recent.includes(extra) ? recent : [extra, ...recent]).map((index) => writeEntry(book, index))
-  }, [book, data, last, chosen])
-
-  const open = (date: string | null) => {
-    setChosen(date)
-    window.history.replaceState(null, '', date && date !== today.date ? `#${date}` : window.location.pathname)
+  // The open day is in the address, so the Back button closes it and a day can be bookmarked.
+  useEffect(() => {
+    const read = () => setChosen(dateInAddress())
+    window.addEventListener('popstate', read)
+    return () => window.removeEventListener('popstate', read)
+  }, [])
+  const open = (date: string) => { window.history.pushState({ opened: true }, '', `#${date}`); setChosen(date) }
+  const close = () => {
+    if (window.history.state?.opened) return window.history.back()
+    window.history.replaceState(null, '', window.location.pathname)
+    setChosen('')
   }
-  useEffect(() => { if (jump) document.getElementById(jump)?.scrollIntoView({ block: 'start' }); setJump(null) }, [jump])
   const late = (Date.now() - Date.parse(today.date)) / 86_400_000 > 5
   const levels = today.day.levels
 
@@ -89,16 +94,18 @@ function Journal({ data }: { data: Data }) {
         <Chart series={book.month} index={book.month.bars.length - 1} levels={levels} />
       </div>
       <div className="journal">
-        <div>
-          <article className="card today" id={today.date}>
+        <div className="days">
+          <article className="card today">
             <h1><Head entry={today} /></h1>
             <Texts book={book} entry={today} />
-            {late && <p className="muted">There is no newer session here. The daily update may have stopped.</p>}
+            {late && <p>There is no newer session here. The daily update may have stopped.</p>}
+            <button className="primary" onClick={() => open(today.date)}>Open with Chart</button>
           </article>
-          {days.map((entry) => <Day key={entry.date} book={book} entry={entry} open={entry.date === chosen} toggle={() => open(entry.date === chosen ? null : entry.date)} />)}
+          {days.map((entry) => <h2 key={entry.date}><button className="card day" aria-haspopup="dialog" onClick={() => open(entry.date)}><Head entry={entry} title /></button></h2>)}
         </div>
-        <Calendar dates={dates} chosen={chosen ?? today.date} choose={(date) => { open(date); setJump(date) }} />
+        <Calendar dates={dates} chosen={opened?.date ?? today.date} choose={open} />
       </div>
+      {opened && <DayWindow key={opened.date} book={book} entry={opened} close={close} />}
     </>
   )
 }
