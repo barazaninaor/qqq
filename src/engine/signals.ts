@@ -2,17 +2,14 @@ import type { Bar, Frame } from './bars.ts'
 import type { Indicators, Line } from './indicators.ts'
 
 export type Kind = 'average' | 'stochastic' | 'macd' | 'volume' | 'trendline' | 'level'
-export interface Signal { index: number; time: string; frame: Frame; kind: Kind; up: boolean; text: string; short: string }
+export interface Signal { index: number; time: string; frame: Frame; kind: Kind; up: boolean; title: string; text: string; rank: number }
 export interface Level { price: number; label: string }
 export interface TrendLine { from: number; to: number; start: number; end: number; touches: number; kind: 'resistance' | 'support' }
 
 export const UNUSUAL_VOLUME = 1.5
 /** How far back a trend line may start, in candles. */
-const LOOK: Record<Frame, number> = { month: 60, week: 104, day: 130, hour: 140 }
-const SIDE: Record<Frame, number> = { month: 2, week: 3, day: 4, hour: 4 }
-/** How many of the last candles are searched for signals. */
-export const RECENT: Record<Frame, number> = { month: 2, week: 2, day: 5, hour: 7 }
-
+const LOOK: Record<Frame, number> = { month: 60, week: 104, day: 130 }
+const SIDE: Record<Frame, number> = { month: 2, week: 3, day: 4 }
 const price = (value: number) => value.toFixed(2)
 
 function range(bars: Bar[], end: number): number {
@@ -67,78 +64,63 @@ export function crossAt(a: Line, b: Line | number, index: number): number {
   return before <= 0 && now > 0 ? 1 : before >= 0 && now < 0 ? -1 : 0
 }
 
-/** The usual volume of a candle. The first and last hours are always busy, so an hour is compared with the same hour of 20 sessions. */
-function usualVolume(frame: Frame, bars: Bar[], lines: Indicators, index: number): number {
-  if (frame !== 'hour') return lines.volumeAverage[index]
-  const clock = bars[index].time.slice(11)
-  let total = 0
-  let count = 0
-  for (let i = index - 1; i >= 0 && count < 20; i--) if (bars[i].time.slice(11) === clock) { total += bars[i].volume; count++ }
-  return count === 20 ? total / count : NaN
+type Add = (kind: Kind, up: boolean, rank: number, title: string, text: string) => void
+const collect = (frame: Frame, bars: Bar[], index: number): [Signal[], Add] => {
+  const found: Signal[] = []
+  return [found, (kind, up, rank, title, text) => found.push({ index, time: bars[index].time, frame, kind, up, rank, title, text })]
 }
 
-/** Signals that come from the indicators. They need no search, so the chart shows them for the whole history. */
+/** Signals that come from the indicators. A lower rank is more important. */
 export function indicatorSignals(frame: Frame, bars: Bar[], lines: Indicators, index: number, closed = true): Signal[] {
-  const found: Signal[] = []
-  const add = (kind: Kind, up: boolean, text: string, short = '') => found.push({ index, time: bars[index].time, frame, kind, up, text, short })
-  const cross = (kind: Kind, a: Line, b: Line | number, say: (word: string, up: boolean) => string, short = '') => {
+  const [found, add] = collect(frame, bars, index)
+  if (!index) return found
+  const cross = (kind: Kind, rank: number, a: Line, b: Line | number, first: string, second: string, value = '') => {
     const side = crossAt(a, b, index)
-    if (side) add(kind, side > 0, say(side > 0 ? 'above' : 'below', side > 0), short)
+    const word = side > 0 ? 'above' : 'below'
+    if (side) add(kind, side > 0, rank, `${first} Crosses ${side > 0 ? 'Above' : 'Below'} ${second}`, `${first} crossed ${word} ${second.toLowerCase()}${value}.`)
   }
-  const closes = bars.map((bar) => bar.close)
-  cross('average', lines.ma50, lines.ma200, (word) => `The 50 average crossed ${word} the 200 average`, '50/200')
-  cross('average', closes, lines.ma200, (word) => `Price crossed ${word} the 200 average (${price(lines.ma200[index])})`, '200')
-  cross('average', closes, lines.ma50, (word) => `Price crossed ${word} the 50 average (${price(lines.ma50[index])})`)
-  cross('average', lines.ma10, lines.ma20, (word) => `The 10 average crossed ${word} the 20 average`)
-  const { k, d } = lines.stochastic
-  cross('stochastic', k, d, (word) => `Stochastic: %K (${k[index].toFixed(0)}) crossed ${word} %D`)
-  if (crossAt(k, 80, index) < 0) add('stochastic', false, 'Stochastic left the top zone (fell below 80)')
-  if (crossAt(k, 20, index) > 0) add('stochastic', true, 'Stochastic left the bottom zone (rose above 20)')
-  cross('macd', lines.macd.histogram, lines.macd.average, (word) => `MACD crossed ${word} its average`)
-  cross('macd', lines.macd.histogram, 0, (word) => `MACD crossed ${word} zero`)
-  const volume = bars[index].volume / usualVolume(frame, bars, lines, index)
-  if (closed && index && volume >= UNUSUAL_VOLUME) {
-    const up = closes[index] >= closes[index - 1]
-    add('volume', up, `Unusual volume: ${volume.toFixed(1)} times the average, with a ${up ? 'rising' : 'falling'} price`, 'Vol')
+  cross('average', 1, lines.ma50, lines.ma200, 'The 50 Average', 'the 200 Average')
+  cross('average', 2, lines.closes, lines.ma200, 'Price', 'the 200 Average', ` (${price(lines.ma200[index])})`)
+  cross('average', 5, lines.closes, lines.ma50, 'Price', 'the 50 Average', ` (${price(lines.ma50[index])})`)
+  cross('macd', 8, lines.macd, 0, 'MACD', 'Zero')
+  cross('macd', 9, lines.macd, lines.macdAverage, 'MACD', 'Its Average')
+  if (crossAt(lines.k, 80, index) < 0) add('stochastic', false, 10, 'Stochastic Falls Below 80', 'The stochastic left the top zone.')
+  if (crossAt(lines.k, 20, index) > 0) add('stochastic', true, 10, 'Stochastic Rises Above 20', 'The stochastic left the bottom zone.')
+  const side = crossAt(lines.k, lines.d, index)
+  if (side) add('stochastic', side > 0, 11, `Stochastic Crosses ${side > 0 ? 'Up' : 'Down'}`, `%K (${lines.k[index].toFixed(0)}) crossed ${side > 0 ? 'above' : 'below'} %D (${lines.d[index].toFixed(0)}).`)
+  const volume = bars[index].volume / lines.volumeAverage[index]
+  if (closed && volume >= UNUSUAL_VOLUME) {
+    const up = lines.closes[index] >= lines.closes[index - 1]
+    add('volume', up, 6, `Unusual Volume on a ${up ? 'Green' : 'Red'} ${{ day: 'Day', week: 'Week', month: 'Month' }[frame]}`, `Volume was ${volume.toFixed(1)} times its average.`)
   }
   return found
 }
 
-function lineSignals(frame: Frame, bars: Bar[], index: number, levels: Level[]): Signal[] {
-  const found: Signal[] = []
+/** Breaks and touches of trend lines and of price levels. `levels` are those that were known before this candle. */
+export function lineSignals(frame: Frame, bars: Bar[], index: number, levels: Level[]): Signal[] {
+  const [found, add] = collect(frame, bars, index)
   const bar = bars[index]
   const before = bars[index - 1]
   const room = slack(bars, index)
-  const add = (kind: Kind, up: boolean, text: string) => found.push({ index, time: bar.time, frame, kind, up, text, short: '' })
   for (const kind of ['resistance', 'support'] as const) {
-    // The line is drawn without this candle, so a break is measured against what was known before it.
+    // The line is found without this candle, so a break is measured against what was known before it.
     const line = trendLine(bars, frame, kind, index)
     if (!line) continue
     const sign = kind === 'resistance' ? 1 : -1
     const near = (i: number) => sign * (kind === 'resistance' ? bars[i].high : bars[i].low) >= sign * lineAt(line, i) - room
     const value = lineAt(line, index)
-    const name = `${kind === 'resistance' ? 'upper' : 'lower'} trend line (${price(value)})`
-    if (sign * bar.close > sign * value + room) add('trendline', sign > 0, `Price broke the ${name}`)
-    else if (near(index) && !near(index - 1)) add('trendline', sign < 0, `Price touched the ${name}, and it held`)
+    const name = kind === 'resistance' ? 'Upper' : 'Lower'
+    if (sign * bar.close > sign * value + room) add('trendline', sign > 0, 4, `Price Breaks the ${name} Trend Line`, `The line was at ${price(value)}, and price closed at ${price(bar.close)}.`)
+    else if (near(index) && !near(index - 1)) add('trendline', sign < 0, 7, `Price Touches the ${name} Trend Line`, `The line is at ${price(value)}, and it held.`)
   }
   for (const level of levels) {
-    const name = level.label === 'All-time high' ? 'the all-time high' : ''
-    if (before.close <= level.price && bar.close > level.price) add('level', true, `Price broke above ${name || 'resistance'} at ${price(level.price)}`)
-    else if (before.close >= level.price && bar.close < level.price) add('level', false, `Price broke below ${name || 'support'} at ${price(level.price)}`)
-    else if (before.close < level.price && bar.high >= level.price * 0.997 && before.high < level.price * 0.997) add('level', false, `Price touched ${name || 'resistance'} at ${price(level.price)} and closed below it`)
-    else if (before.close > level.price && bar.low <= level.price * 1.003 && before.low > level.price * 1.003) add('level', true, `Price touched ${name || 'support'} at ${price(level.price)} and closed above it`)
+    const top = level.label === 'All-time high'
+    const name = (above: boolean) => (top ? 'the All-Time High' : above ? 'Resistance' : 'Support')
+    const at = `The level is ${price(level.price)}`
+    if (before.close <= level.price && bar.close > level.price) add('level', true, 3, `Price Breaks Above ${name(true)}`, `${at}.`)
+    else if (before.close >= level.price && bar.close < level.price) add('level', false, 3, `Price Breaks Below ${name(false)}`, `${at}.`)
+    else if (before.close < level.price && bar.high >= level.price * 0.997 && before.high < level.price * 0.997) add('level', false, 7, `Price Touches ${name(true)}`, `${at}, and price closed below it.`)
+    else if (before.close > level.price && bar.low <= level.price * 1.003 && before.low > level.price * 1.003) add('level', true, 7, `Price Touches ${name(false)}`, `${at}, and price closed above it.`)
   }
   return found
-}
-
-/** All signals of the last candles, newest first. `levelsBefore` gives the levels that were known before a date. */
-export function recentSignals(frame: Frame, bars: Bar[], lines: Indicators, closed: boolean, levelsBefore: (date: string) => Level[]): Signal[] {
-  const result: Signal[] = []
-  for (let index = bars.length - 1; index > Math.max(20, bars.length - 1 - RECENT[frame]); index--) {
-    result.push(
-      ...indicatorSignals(frame, bars, lines, index, closed || index < bars.length - 1),
-      ...lineSignals(frame, bars, index, levelsBefore(bars[index].time.slice(0, 10))),
-    )
-  }
-  return result
 }
