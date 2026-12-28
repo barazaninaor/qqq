@@ -27,15 +27,16 @@ export function Chart({ series, index, levels }: { series: Series; index: number
   const box = useRef<HTMLDivElement>(null)
   const [hover, setHover] = useState<number | null>(null)
   const [tops, setTops] = useState<number[]>([])
+  const [narrow, setNarrow] = useState(false)
 
   useEffect(() => {
     const element = box.current!
     const chart: IChartApi = createChart(element, {
       width: element.clientWidth,
       height: element.clientHeight,
-      layout: { background: { type: ColorType.Solid, color: '#000000' }, textColor: WHITE, fontSize: 11, panes: { separatorColor: EDGE, separatorHoverColor: EDGE, enableResize: false } },
+      layout: { background: { type: ColorType.Solid, color: '#000000' }, textColor: WHITE, fontSize: element.clientWidth < 600 ? 14 : 16, panes: { separatorColor: EDGE, separatorHoverColor: EDGE, enableResize: false } },
       grid: { vertLines: { color: GRID }, horzLines: { color: GRID } },
-      rightPriceScale: { borderColor: EDGE, minimumWidth: 56 },
+      rightPriceScale: { borderColor: EDGE, minimumWidth: 74 },
       timeScale: { borderColor: EDGE, minBarSpacing: 0.05, rightOffset: 3, lockVisibleTimeRangeOnResize: true },
       handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       crosshair: { vertLine: { color: '#6e7681' }, horzLine: { color: '#6e7681' } },
@@ -78,8 +79,8 @@ export function Chart({ series, index, levels }: { series: Series; index: number
     line(lines.volumeAverage, WHITE, 3, 1)
 
     chart.panes().forEach((pane, i) => {
-      pane.setStretchFactor(i ? 1 : 3.6)
-      pane.priceScale('right').applyOptions({ textColor: [UP, UP, MACD, DOWN][i], scaleMargins: { top: i ? 0.32 : 0.12, bottom: i === 3 ? 0 : 0.06 } })
+      pane.setStretchFactor(i ? 1 : 3)
+      pane.priceScale('right').applyOptions({ textColor: [UP, UP, MACD, DOWN][i], scaleMargins: { top: i ? 0.36 : 0.12, bottom: i === 3 ? 0 : 0.06 } })
     })
     chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - Math.round(VISIBLE[frame] * Math.min(1, element.clientWidth / 480))), to: bars.length + 2 })
     chart.subscribeCrosshairMove((event) => setHover(event.logical != null && event.logical >= 0 && event.logical < bars.length ? event.logical : null))
@@ -88,6 +89,7 @@ export function Chart({ series, index, levels }: { series: Series; index: number
       const { width, height } = entry.contentRect
       if (!width || !height) return
       chart.applyOptions({ width, height })
+      setNarrow(width < 600)
       requestAnimationFrame(() => {
         if (!alive) return
         let top = 0
@@ -102,18 +104,20 @@ export function Chart({ series, index, levels }: { series: Series; index: number
   const bar = bars[at]
   const show = (values: Line, digits = 2) => (Number.isNaN(values[at]) ? 'N/A' : values[at].toFixed(digits))
   const pair = (first: string, a: string, color: string, second: string, b: string, other: string) => <><span style={{ color }}>{first} {a}</span> <span style={{ color: other }}>{second} {b}</span></>
+  const average = narrow ? 'MA' : 'Moving Average'
+  // Label text uses the full strength of the line color, because dark red and green are hard to read.
   const labels: ReactNode[] = [
-    <>{hover != null && `${bar.time} · ${bar.close.toFixed(2)} · `}{pair('Moving Average 50', show(lines.ma50), MA50, 'Moving Average 200', show(lines.ma200), MA200)}</>,
-    pair('Stochastics 12 %K 3', show(lines.k), K, '%D 5', show(lines.d), D),
-    pair('MACD Histogram 12 26 9', show(lines.macd), MACD, 'Exp Moving Average 9', show(lines.macdAverage), WHITE),
-    pair('Volume', compact.format(bar.volume), DOWN, 'Moving Average 50', Number.isNaN(lines.volumeAverage[at]) ? 'N/A' : compact.format(lines.volumeAverage[at]), WHITE),
+    <>{hover != null && `${bar.time} · ${bar.close.toFixed(2)} · `}{pair(`${average} 50`, show(lines.ma50), MA50, `${average} 200`, show(lines.ma200), DOWN)}</>,
+    pair(narrow ? 'Stochastics %K' : 'Stochastics 12 %K 3', show(lines.k), MA50, narrow ? '%D' : '%D 5', show(lines.d), DOWN),
+    pair(narrow ? 'MACD' : 'MACD Histogram 12 26 9', show(lines.macd), MACD, narrow ? 'EMA 9' : 'Exp Moving Average 9', show(lines.macdAverage), WHITE),
+    pair('Volume', compact.format(bar.volume), DOWN, `${average} 50`, Number.isNaN(lines.volumeAverage[at]) ? 'N/A' : compact.format(lines.volumeAverage[at]), WHITE),
   ]
   return (
     <figure className="chart">
       <figcaption>{NAME[frame]}</figcaption>
       <div className="chart-frame">
         <div className="canvas" ref={box} role="img" aria-label={`${NAME[frame]} chart of QQQ`} />
-        {tops.map((top, i) => <div className="pane-label" key={i} style={{ top: top + 4 }}>{labels[i]}</div>)}
+        {tops.map((top, i) => <div className="pane-label" key={i} style={{ top: top + 4 }}><span>{labels[i]}</span></div>)}
       </div>
     </figure>
   )
