@@ -27,11 +27,11 @@ jobs:
         with: {node-version: 24, cache: npm}
       - run: npm ci
       - name: Download the new candles
-        if: github.event_name != 'push'
+        # A change of the code is published with the saved candles when Yahoo does not answer.
+        continue-on-error: ${{ github.event_name == 'push' }}
         run: npm run update
       - run: npm test
       - name: Save the candles
-        if: github.event_name != 'push'
         run: |
           git add public/data
           if ! git diff --cached --quiet; then
