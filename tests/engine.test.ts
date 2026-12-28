@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { group, monday, parseCsv, periodClosed, toCsv, type Bar } from '../src/engine/bars.ts'
+import { badDays, repair } from '../src/engine/clean.ts'
 import { analyze, candle, lastCross, levels } from '../src/engine/analysis.ts'
 import { indicators, vwap } from '../src/engine/indicators.ts'
 import { indicatorSignals, lineAt, recentSignals, trendLine } from '../src/engine/signals.ts'
@@ -119,3 +120,16 @@ test('signals: a falling trend line is found, and a break of it', () => {
   const signals = recentSignals('day', broken, indicators(broken, 'day'), true, () => [])
   assert.ok(signals.some((signal) => signal.kind === 'trendline' && signal.up && signal.index === 60 && signal.text.includes('broke the upper')))
 })
+
+test('an impossible hourly volume is replaced, and good days are not touched', () => {
+  const hour = (date: string, volume: number) => bar(1, 1, 1, 1, `${date}T13:00`, volume)
+  const daily = ['2026-01-05', '2026-01-06', '2026-01-07'].map((date) => bar(1, 1, 1, 1, date, 100))
+  const hours = [hour('2026-01-05', 20), hour('2026-01-06', 900), hour('2026-01-07', 95)]
+  assert.deepEqual(badDays(hours, daily), ['2026-01-06'])
+  assert.deepEqual(repair(hours, [], daily).map((item) => item.volume), [20, 20, 95])
+  assert.deepEqual(repair(hours, [hour('2026-01-06', 33)], daily).map((item) => item.volume), [20, 33, 95])
+  // A saved good day stays, also when the new answer looks possible.
+  assert.equal(repair(hours, [hour('2026-01-05', 18)], daily)[0].volume, 18)
+})
+
+test('the saved hourly volume fits the daily volume', () => assert.deepEqual(badDays(data.hourly, data.daily), []))
