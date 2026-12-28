@@ -15,12 +15,9 @@ permissions:
 concurrency:
   group: site
 jobs:
-  site:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,8 +38,15 @@ jobs:
       - run: npm run build
         env: {VITE_BASE_PATH: /qqq/}
       - uses: actions/configure-pages@v5
-        with: {enablement: true}
       - uses: actions/upload-pages-artifact@v3
         with: {path: dist}
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - id: deploy
         uses: actions/deploy-pages@v4
