@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { group, monday, parseCsv, periodClosed, toCsv, type Bar } from '../src/engine/bars.ts'
 import { candle, findLevels, openBook, writeEntry } from '../src/engine/journal.ts'
+import { messageOf } from '../src/engine/message.ts'
 import { indicators } from '../src/engine/indicators.ts'
 import { indicatorSignals, lineAt, lineSignals, trendLine } from '../src/engine/signals.ts'
 
@@ -107,4 +108,12 @@ test('levels and files', () => {
   assert.ok(findLevels(data.daily.slice(0, find('2026-12-28') + 1)).some((level) => Math.abs(level.price - 636) < 5))
   assert.deepEqual(parseCsv(toCsv(data.daily.slice(-3))), data.daily.slice(-3))
   assert.equal(indicators(data.daily.slice(-300)).closes.length, 300)
+})
+
+test('the Telegram message has the signals, and the month only when it ends', () => {
+  const november = messageOf(writeEntry(book, find('2026-11-30')))
+  assert.match(november, /Monday, November 30, 2026\n🟢 \+1\.10%, closed at 658\.15/)
+  assert.match(november, /Signal: MACD Crosses Above Zero/)
+  assert.match(november, /Month: Mixed/)
+  assert.doesNotMatch(messageOf(writeEntry(book, find('2026-12-23'))), /Week:|Month:/)
 })

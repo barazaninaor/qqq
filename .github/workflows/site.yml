@@ -4,9 +4,9 @@ on:
   push:
     branches: [main]
   schedule:
-    # Two tries: the first can come before the close in winter, or be late. The script keeps completed sessions only.
-    - cron: '23 21 * * 1-5'
-    - cron: '47 23 * * 1-5'
+    # GitHub skips many scheduled runs, so there are several tries. The script keeps completed sessions only.
+    - cron: '11,41 21-23 * * 1-5'
+    - cron: '11 1,4,7 * * 2-6'
   workflow_dispatch:
 permissions:
   contents: write
